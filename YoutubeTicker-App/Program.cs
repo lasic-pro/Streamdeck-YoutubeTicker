@@ -707,6 +707,7 @@ namespace YoutubeTicker
                 else if (entry != null && !force && DateTime.Now.Subtract(entry.LastUpdate).TotalMinutes < (timer.Interval / 60 / 1000) && entry.IsChannelIconCached())
                 {
                     entry.IconType = config.Icon;
+                    entry.ThumbnailFit = config.ThumbnailFit;
                     entry.PreviewType = config.Preview;
 
                     await Render(Context);
@@ -724,6 +725,8 @@ namespace YoutubeTicker
 
                 WebClient wc = new WebClient();
                 wc.Headers.Add(HttpRequestHeader.AcceptLanguage, "en-gb");
+                wc.Headers.Add(HttpRequestHeader.Accept, "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9");
+                wc.Headers.Add(HttpRequestHeader.UserAgent, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
 
                 if (!config.ChannelUrl.EndsWith("/videos"))
                 {
@@ -744,11 +747,8 @@ namespace YoutubeTicker
 
                     t = wc.DownloadString(config.ChannelUrl + "?view=0&flow=grid");
 
-                    //doc.LoadHtml(t);
-
                     retry--;
 
-                    //Letztes Video ?
                     lastvid = await GetLatestVideo(config.ChannelUrl, config.Preview, Context, t);
 
                     if (lastvid == null && retry > 0)
@@ -756,7 +756,7 @@ namespace YoutubeTicker
                         Thread.Sleep(1000);
                     }
 
-                } while (retry > 0);
+                } while (lastvid == null && retry > 0);
 
                 //New Video
                 if (entry.VideoId != lastvid?.id)
@@ -788,6 +788,7 @@ namespace YoutubeTicker
                 }
 
                 entry.PreviewType = config.Preview;
+                entry.ThumbnailFit = config.ThumbnailFit;
                 entry.VideoUrl = lastvid?.url;
                 entry.LatestVideoThumbnailUrl = lastvid?.thumbnailurl;
                 entry.VideoLength = lastvid?.length;
@@ -998,10 +999,26 @@ namespace YoutubeTicker
                     if (entry.PreviewType != "live" && any_thumbnail != null)
                     {
                         SKBitmap thumbnail = any_thumbnail;
+                        string thumbnailFit = settings[Context]["thumbnailFit"]?.ToString() ?? "crop";
+
+                        if (thumbnailFit == "crop")
+                        {
+                            // Crop to 16:9 from center to remove letterbox bars before squarifying
+                            int target169Height = (int)(thumbnail.Width * 9.0 / 16.0);
+                            if (target169Height > 0 && thumbnail.Height > target169Height)
+                            {
+                                int yOffset = (thumbnail.Height - target169Height) / 2;
+                                thumbnail.Mutate(a => a.Crop(new SixLabors.ImageSharp.Rectangle(0, yOffset, thumbnail.Width, target169Height)));
+                            }
+                        }
 
                         img.Mutate(a => a.Fill(SixLabors.ImageSharp.Color.Black, new IronSoftware.Drawing.RectangleF(0, 0, 100, 100)));
 
-                        thumbnail.Mutate(a => a.Resize(new ResizeOptions() { Position = AnchorPositionMode.Center, Mode = ResizeMode.Pad, Size = new SixLabors.ImageSharp.Size(100, 100) }));
+                        ResizeMode resizeMode = thumbnailFit == "stretch" ? ResizeMode.Stretch :
+                                               thumbnailFit == "fit"     ? ResizeMode.Pad :
+                                                                            ResizeMode.Crop;
+
+                        thumbnail.Mutate(a => a.Resize(new ResizeOptions() { Position = AnchorPositionMode.Center, Mode = resizeMode, Size = new SixLabors.ImageSharp.Size(100, 100) }));
 
                         img.Mutate(a => a.DrawImage(thumbnail, new SKRectangle(0, 0, 100, 100), 1));
                     }
@@ -1199,7 +1216,7 @@ namespace YoutubeTicker
                     WebClient wc = new WebClient();
                     wc.Headers.Add(HttpRequestHeader.AcceptLanguage, "en-gb");
                     wc.Headers.Add(HttpRequestHeader.Accept, "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9");
-                    wc.Headers.Add(HttpRequestHeader.UserAgent, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.66 Safari/537.36");
+                    wc.Headers.Add(HttpRequestHeader.UserAgent, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
 
                     if (!channelUrl.EndsWith("/videos"))
                     {
@@ -1228,25 +1245,27 @@ namespace YoutubeTicker
                     }
                 }
 
+                if (!t.Contains("ytInitialData"))
+                    return null;
 
-                var ytInitialData = Model.Youtube.Tools.ExtractScript(t);
+                var ytInitialDataJson = Model.Youtube.Tools.ExtractScript(t);
 
-                var ytModel = Newtonsoft.Json.JsonConvert.DeserializeObject<ytInitialData>(ytInitialData);
+                var ytModel = Newtonsoft.Json.JsonConvert.DeserializeObject<ytInitialData>(ytInitialDataJson);
+
+                if (ytModel?.contents?.twoColumnBrowseResultsRenderer == null)
+                    return null;
 
                 var videoList = ytModel.GetVideos();
 
-                var last_video = videoList.FirstOrDefault();
+                var last_video = videoList?.FirstOrDefault();
 
                 if (last_video == null)
-                {
                     return null;
-                }
 
                 id = last_video.videoId;
                 url = "https://www.youtube.com/watch?v=" + last_video.videoId;
-                length = last_video.lengthText.simpleText;
-
-                thumbnailurl = last_video.thumbnail.thumbnails.OrderBy(a => a.width).FirstOrDefault()?.url;
+                length = last_video.lengthText?.simpleText ?? "";
+                thumbnailurl = $"https://i.ytimg.com/vi/{id}/mqdefault.jpg";
 
                 await connection.SetTitleAsync("", Context, SDKTarget.HardwareAndSoftware, null);
 
@@ -1255,9 +1274,7 @@ namespace YoutubeTicker
             catch (Exception ex)
             {
                 LogError(ex);
-
                 Debugger.Break();
-
             }
 
             return null;

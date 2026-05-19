@@ -255,6 +255,115 @@ namespace YoutubeTicker.Model.Youtube
     public class ItemDetailsContent
     {
         public VideoRenderer videoRenderer { get; set; }
+        public LockupViewModel lockupViewModel { get; set; }
+    }
+
+    public class LockupViewModel
+    {
+        public LockupContentImage contentImage { get; set; }
+        public LockupMetadataWrapper metadata { get; set; }
+        public string contentId { get; set; }
+        public string contentType { get; set; }
+        public LockupRendererContext rendererContext { get; set; }
+
+        public VideoRenderer ToVideoRenderer()
+        {
+            var thumbnailSources = contentImage?.thumbnailViewModel?.image?.sources;
+            var duration = contentImage?.thumbnailViewModel?.overlays?
+                .Select(o => o.thumbnailBottomOverlayViewModel?.badges?
+                    .Select(b => b.thumbnailBadgeViewModel?.text)
+                    .FirstOrDefault(t => t != null))
+                .FirstOrDefault(t => t != null);
+
+            return new VideoRenderer
+            {
+                videoId = contentId,
+                title = new Title { simpleText = metadata?.lockupMetadataViewModel?.title?.content },
+                lengthText = duration != null ? new LengthText { simpleText = duration } : null,
+                thumbnail = thumbnailSources != null ? new Thumbnail
+                {
+                    thumbnails = thumbnailSources.Select(s => new Thumbnail10 { url = s.url, width = s.width, height = s.height }).ToList()
+                } : null
+            };
+        }
+    }
+
+    public class LockupContentImage
+    {
+        public LockupThumbnailViewModel thumbnailViewModel { get; set; }
+    }
+
+    public class LockupThumbnailViewModel
+    {
+        public LockupThumbnailImage image { get; set; }
+        public List<LockupThumbnailOverlay> overlays { get; set; }
+    }
+
+    public class LockupThumbnailImage
+    {
+        public List<LockupImageSource> sources { get; set; }
+    }
+
+    public class LockupImageSource
+    {
+        public string url { get; set; }
+        public int width { get; set; }
+        public int height { get; set; }
+    }
+
+    public class LockupThumbnailOverlay
+    {
+        public LockupThumbnailBottomOverlay thumbnailBottomOverlayViewModel { get; set; }
+    }
+
+    public class LockupThumbnailBottomOverlay
+    {
+        public List<LockupBadge> badges { get; set; }
+    }
+
+    public class LockupBadge
+    {
+        public LockupThumbnailBadge thumbnailBadgeViewModel { get; set; }
+    }
+
+    public class LockupThumbnailBadge
+    {
+        public string text { get; set; }
+    }
+
+    public class LockupMetadataWrapper
+    {
+        public LockupMetadataViewModel lockupMetadataViewModel { get; set; }
+    }
+
+    public class LockupMetadataViewModel
+    {
+        public LockupTitle title { get; set; }
+    }
+
+    public class LockupTitle
+    {
+        public string content { get; set; }
+    }
+
+    public class LockupRendererContext
+    {
+        public LockupCommandContext commandContext { get; set; }
+    }
+
+    public class LockupCommandContext
+    {
+        public LockupOnTap onTap { get; set; }
+    }
+
+    public class LockupOnTap
+    {
+        public LockupInnertubeCommand innertubeCommand { get; set; }
+    }
+
+    public class LockupInnertubeCommand
+    {
+        public CommandMetadata commandMetadata { get; set; }
     }
 
     //public class Content2
@@ -811,14 +920,28 @@ namespace YoutubeTicker.Model.Youtube
             if (contents.twoColumnBrowseResultsRenderer.tabs.Count < 2)
                 return new List<VideoRenderer>();
 
-            var streaming_tab = contents.twoColumnBrowseResultsRenderer.tabs.FirstOrDefault(a => a.tabRenderer != null && a.tabRenderer.title == "Videos");
+            var streaming_tab = contents.twoColumnBrowseResultsRenderer.tabs.FirstOrDefault(a =>
+                a.tabRenderer != null &&
+                a.tabRenderer.content?.richGridRenderer?.contents != null &&
+                (a.tabRenderer.title == null || !a.tabRenderer.title.Equals("Live", StringComparison.OrdinalIgnoreCase)));
             if (streaming_tab == null)
                 return new List<VideoRenderer>();
 
             if (streaming_tab.tabRenderer?.content?.richGridRenderer?.contents == null)
                 return new List<VideoRenderer>();
 
-            var list = streaming_tab.tabRenderer.content.richGridRenderer.contents.Where(a => a.RichItemRenderer != null).Select(a => a.RichItemRenderer.content.videoRenderer).ToList();
+            var list = streaming_tab.tabRenderer.content.richGridRenderer.contents
+                .Where(a => a.RichItemRenderer?.content != null)
+                .Select(a =>
+                {
+                    var c = a.RichItemRenderer.content;
+                    if (c.videoRenderer != null) return c.videoRenderer;
+                    if (c.lockupViewModel != null && c.lockupViewModel.contentType == "LOCKUP_CONTENT_TYPE_VIDEO")
+                        return c.lockupViewModel.ToVideoRenderer();
+                    return null;
+                })
+                .Where(v => v?.videoId != null)
+                .ToList();
 
             return list;
         }
@@ -838,7 +961,17 @@ namespace YoutubeTicker.Model.Youtube
             if (streaming_tab.tabRenderer?.content?.richGridRenderer?.contents == null)
                 return new List<VideoRenderer>();
 
-            var list = streaming_tab.tabRenderer.content.richGridRenderer.contents.Where(a => a.RichItemRenderer != null).Select(a => a.RichItemRenderer.content.videoRenderer).ToList();
+            var list = streaming_tab.tabRenderer.content.richGridRenderer.contents
+                .Where(a => a.RichItemRenderer?.content != null)
+                .Select(a =>
+                {
+                    var c = a.RichItemRenderer.content;
+                    if (c.videoRenderer != null) return c.videoRenderer;
+                    if (c.lockupViewModel != null) return c.lockupViewModel.ToVideoRenderer();
+                    return null;
+                })
+                .Where(v => v?.videoId != null)
+                .ToList();
 
             return list;
         }

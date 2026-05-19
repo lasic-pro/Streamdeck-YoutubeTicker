@@ -100,6 +100,8 @@ namespace YoutubeTicker
 
         public String IconType { get; set; } = "channel";
 
+        public String ThumbnailFit { get; set; } = "crop";
+
         public String PreviewType { get; set; } = "all";
 
         public DateTime LastUpdate { get; set; }

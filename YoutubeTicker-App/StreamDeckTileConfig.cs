@@ -21,6 +21,8 @@ namespace YoutubeTicker
 
         public String Icon { get; set; } = "channel";
 
+        public String ThumbnailFit { get; set; } = "crop";
+
         public String Event { get; set; } = "openlatest";
 
 
@@ -49,6 +51,9 @@ namespace YoutubeTicker
 
             if (cfg["icon"] != null)
                 Icon = cfg["icon"].ToString();
+
+            if (cfg["thumbnailFit"] != null)
+                ThumbnailFit = cfg["thumbnailFit"].ToString();
 
             if (cfg["event"] != null)
                 Event = cfg["event"].ToString();
@@ -83,6 +88,8 @@ namespace YoutubeTicker
             obj["preview"] = Preview;
 
             obj["icon"] = Icon;
+
+            obj["thumbnailFit"] = ThumbnailFit;
 
             obj["event"] = Event;
 
